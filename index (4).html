@@ -1,0 +1,1221 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#17202b">
+<title>Кот против Огурца</title>
+<script src="https://games.pikabu.ru/sdk/sdk.js" defer></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#17202b;color:#fff;font-family:Arial,sans-serif;touch-action:manipulation;user-select:none}
+body{display:flex;align-items:center;justify-content:center}
+#game{position:relative;width:min(100vw,520px);height:min(100dvh,900px);height:min(100vh,900px);overflow:hidden;background:#f8dfb2}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;top:env(safe-area-inset-top,8px);left:0;right:0;padding:12px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
+.stat{background:#263746eF;border:2px solid #ffffff44;border-radius:14px;padding:8px 12px;font-weight:bold;font-size:15px;box-shadow:0 3px 8px #0003}
+#sound{pointer-events:auto;border:0;border-radius:50%;width:43px;height:43px;background:#263746;color:white;font-size:20px}
+#controls{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:0;right:0;display:flex;justify-content:center;gap:12px;padding:0 12px}
+.action{flex:1;max-width:180px;min-height:67px;border:0;border-radius:18px;color:white;font-weight:900;font-size:17px;box-shadow:0 5px 0 #0003;cursor:pointer;touch-action:manipulation}
+.action:active{transform:translateY(4px);box-shadow:0 1px 0 #0003}
+#cucumber{background:#269e55}
+#dodge{background:#df6446}
+#hint{position:absolute;bottom:105px;left:10px;right:10px;text-align:center;color:#573b28;font-weight:bold;font-size:13px;text-shadow:0 1px #fff9;pointer-events:none}
+#overlay{position:absolute;inset:0;background:#17202bdc;display:flex;align-items:center;justify-content:center;padding:18px;z-index:5}
+.panel{width:100%;max-width:410px;max-height:90%;overflow:auto;background:#fff2dc;color:#42301f;border:4px solid #e9a94f;border-radius:25px;padding:22px;text-align:center;box-shadow:0 12px 40px #0006}
+.panel h1{font-size:30px;margin:0 0 8px;color:#b85a2c}
+.panel h2{margin:0 0 10px}
+.panel p{line-height:1.45;font-size:15px}
+.bigcat{font-size:72px;margin:4px}
+.menuBtn{display:block;width:100%;padding:14px;margin-top:10px;border:0;border-radius:14px;background:#269e55;color:#fff;font-weight:900;font-size:16px;cursor:pointer}
+.menuBtn.orange{background:#e27a36}
+.menuBtn.blue{background:#377fae}
+.menuBtn.dark{background:#465363}
+.menuBtn:disabled{opacity:.4}
+.small{font-size:12px;color:#796b59}
+#shopItems{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+.skin{background:#fff;border:2px solid #e5c99d;border-radius:13px;padding:12px 5px;color:#463526}
+.skin button{margin-top:7px;border:0;border-radius:9px;padding:9px;background:#269e55;color:white;font-weight:bold}
+.hidden{display:none!important}
+#toast{position:absolute;top:75px;left:10%;width:80%;text-align:center;background:#253c4beF;padding:12px;border-radius:14px;font-weight:bold;opacity:0;transition:opacity .2s;pointer-events:none;z-index:8}
+</style>
+</head>
+<body>
+<div id="game">
+<canvas id="canvas"></canvas>
+
+<div id="hud">
+ <div class="stat">⭐ <span id="score">0</span></div>
+ <div class="stat">🪙 <span id="coins">0</span></div>
+ <div class="stat">❤️ <span id="lives">3</span></div>
+ <button id="sound" aria-label="Звук">🔊</button>
+</div>
+
+<div id="hint">Поймай момент, когда кот отвернётся!</div>
+
+<div id="controls">
+ <button class="action" id="cucumber">🥒 ОГУРЕЦ</button>
+ <button class="action" id="dodge">🩴 УВЕРНУТЬСЯ</button>
+</div>
+
+<div id="toast"></div>
+<div id="overlay">
+ <div class="panel" id="panel">
+  <div class="bigcat">😺</div>
+  <h1>КОТ ПРОТИВ ОГУРЦА</h1>
+  <p>Пока кот ест, подкладывай огурец за его спину! И осторожнее с летящими тапками!</p>
+  <button class="menuBtn" id="start">ИГРАТЬ</button>
+  <button class="menuBtn orange" id="openShop">🧢 МАГАЗИН КОТОВ</button>
+  <button class="menuBtn dark" id="help">КАК ИГРАТЬ?</button>
+  <p class="small">Твоя задача — набрать как можно больше очков!</p>
+ </div>
+</div>
+</div>
+
+<script>
+"use strict";
+
+// ==========================================
+// 1. ОСНОВНЫЕ ПЕРЕМЕННЫЕ
+// ==========================================
+
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+const $=id=>document.getElementById(id);
+
+let sdk=null;
+let sdkReady=false;
+let running=false;
+let paused=false;
+let gameOver=false;
+let soundOn=true;
+let audio=null;
+let lastTime=0;
+let elapsed=0;
+let lookTimer=0;
+let catLooking=true;
+let jumpTimer=0;
+let shieldTimer=0;
+let slipperTimer=3;
+let score=0;
+let lives=3;
+let coins=0;
+let level=1;
+let roundCoins=0;
+let best=0;
+let cucumberX=0;
+let cucumberTimer=0;
+let combo=0;
+let rewardBusy=false;
+let adPaused=false;
+let wasSoundOn=true;
+let skin="Обычный";
+let skins=["Обычный","Рыжий","Космонавт","Король","Ниндзя"];
+let skinPrices=[0,80,180,350,500];
+let unlocked=["Обычный"];
+let slipper={x:-100,y:0,speed:0,active:false};
+let gameScale=1;
+let width=400,height=700;
+let toastTimer=0;
+
+const saveKey="cat_cucumber_save_v1";
+
+const defaultSave={
+ score:0,coins:0,best:0,level:1,
+ unlocked:["Обычный"],skin:"Обычный",sound:true
+};
+
+let saveData={...defaultSave};
+
+// ==========================================
+// 2. ЗВУК WEB AUDIO API
+// ==========================================
+
+function audioStart(){
+ if(!soundOn)return;
+ try{
+  if(!audio)audio=new(window.AudioContext||window.webkitAudioContext)();
+  if(audio.state==="suspended")audio.resume();
+ }catch(e){}
+}
+
+function beep(freq=440,duration=.1,type="sine",volume=.06){
+ if(!soundOn||document.hidden)return;
+ try{
+  audioStart();
+  if(!audio)return;
+  const osc=audio.createOscillator();
+  const gain=audio.createGain();
+  osc.type=type;
+  osc.frequency.setValueAtTime(freq,audio.currentTime);
+  gain.gain.setValueAtTime(volume,audio.currentTime);
+  gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);
+  osc.connect(gain);
+  gain.connect(audio.destination);
+  osc.start();
+  osc.stop(audio.currentTime+duration);
+ }catch(e){}
+}
+
+function soundSuccess(){
+ beep(660,.08);
+ setTimeout(()=>beep(880,.12),80);
+}
+function soundFail(){
+ beep(160,.25,"sawtooth");
+}
+function soundJump(){
+ beep(500,.1,"triangle");
+}
+
+$("sound").onclick=()=>{
+ soundOn=!soundOn;
+ $("sound").textContent=soundOn?"🔊":"🔇";
+ if(soundOn)audioStart();
+ save();
+};
+
+// ==========================================
+// 3. СОХРАНЕНИЕ ПРОГРЕССА
+// ==========================================
+
+function loadSave(){
+ let local=null;
+ try{
+  local=JSON.parse(localStorage.getItem(saveKey)||"null");
+ }catch(e){}
+
+ let cloud=null;
+ try{
+  if(sdkReady&&sdk.storage){
+   cloud=sdk.storage.get("cat_cucumber_progress");
+  }
+ }catch(e){}
+
+ const data=cloud||local||defaultSave;
+
+ saveData={...defaultSave,...data};
+ score=0;
+ coins=Math.max(0,Number(saveData.coins)||0);
+ best=Math.max(0,Number(saveData.best)||0);
+ level=Math.max(1,Number(saveData.level)||1);
+ unlocked=Array.isArray(saveData.unlocked)?saveData.unlocked:["Обычный"];
+ skin=unlocked.includes(saveData.skin)?saveData.skin:"Обычный";
+ soundOn=saveData.sound!==false;
+ $("sound").textContent=soundOn?"🔊":"🔇";
+ updateHUD();
+}
+
+function save(){
+ saveData={
+  score:best,
+  coins,
+  best,
+  level,
+  unlocked,
+  skin,
+  sound:soundOn
+ };
+
+ try{
+  localStorage.setItem(saveKey,JSON.stringify(saveData));
+ }catch(e){}
+
+ try{
+  if(sdkReady&&sdk.storage){
+   sdk.storage.set("cat_cucumber_progress",saveData);
+  }
+ }catch(e){}
+}
+
+async function flushSave(){
+ save();
+ try{
+  if(sdkReady&&sdk.storage&&sdk.storage.flush){
+   const result=await sdk.storage.flush();
+   if(!result.success)console.warn("Ошибка облачного сохранения:",result.reason);
+  }
+ }catch(e){}
+}
+
+// ==========================================
+// 4. ИНИЦИАЛИЗАЦИЯ SDK
+// ==========================================
+
+async function initSDK(){
+ try{
+  if(typeof PkbSDK==="undefined")return;
+  sdk=await PkbSDK.init();
+  sdkReady=true;
+  loadSave();
+ }catch(e){
+  console.warn("SDK недоступен. Используется локальное сохранение.",e);
+ }
+}
+
+// ==========================================
+// 5. РЕКЛАМА PRELOADER
+// ==========================================
+
+async function showPreloader(){
+ if(!sdkReady||!sdk.ads||!sdk.ads.preloader)return;
+
+ const mobile=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+ if(!mobile)return;
+
+ try{
+  const available=await sdk.ads.preloader.canShow();
+  if(available){
+   await sdk.ads.preloader.show();
+  }
+ }catch(e){
+  console.warn("Preloader недоступен",e);
+ }
+}
+
+// ==========================================
+// 6. ПОЛНОЭКРАННАЯ РЕКЛАМА
+// ==========================================
+
+async function showFullscreenAd(){
+ if(!sdkReady||!sdk.ads||!sdk.ads.fullscreen)return false;
+
+ let shown=false;
+ const wasRunning=running;
+ const wasPaused=paused;
+
+ paused=true;
+ adPaused=true;
+ wasSoundOn=soundOn;
+ soundOn=false;
+
+ try{
+  const available=await sdk.ads.fullscreen.canShow();
+
+  if(available){
+   const result=await sdk.ads.fullscreen.show();
+   shown=!!(result&&result.rendered);
+  }
+ }catch(e){
+  console.warn("Fullscreen недоступен",e);
+ }
+
+ adPaused=false;
+ soundOn=wasSoundOn;
+ $("sound").textContent=soundOn?"🔊":"🔇";
+
+ if(wasRunning&&!gameOver){
+  paused=wasPaused;
+ }
+
+ return shown;
+}
+
+// ==========================================
+// 7. REWARDED РЕКЛАМА
+// ==========================================
+
+async function showRewardedAd(onReward){
+ if(rewardBusy)return false;
+ if(!sdkReady||!sdk.ads||!sdk.ads.rewarded){
+  toast("Реклама пока недоступна");
+  return false;
+ }
+
+ rewardBusy=true;
+ const wasPaused=paused;
+ const wasSound=soundOn;
+
+ paused=true;
+ soundOn=false;
+
+ let reward=false;
+
+ try{
+  const available=await sdk.ads.rewarded.canShow();
+
+  if(!available){
+   toast("Реклама сейчас недоступна");
+   return false;
+  }
+
+  const result=await sdk.ads.rewarded.show();
+
+  if(result&&result.reward===true){
+   reward=true;
+   onReward();
+   save();
+   toast("🎉 Награда получена!");
+   beep(880,.2);
+  }else{
+   toast("Для получения награды досмотри рекламу");
+  }
+ }catch(e){
+  console.warn("Ошибка Rewarded",e);
+  toast("Не удалось показать рекламу");
+ }finally{
+  rewardBusy=false;
+  paused=wasPaused;
+  soundOn=wasSound;
+  $("sound").textContent=soundOn?"🔊":"🔇";
+ }
+
+ return reward;
+}
+
+// ==========================================
+// 8. ПРОВЕРКА ДОСТУПНОСТИ REWARDED
+// ==========================================
+
+async function refreshRewardButtons(){
+ const ids=["revive","double","boost","freeSkin"];
+
+ for(const id of ids){
+  const button=$(id);
+  if(!button)continue;
+
+  button.classList.add("hidden");
+
+  if(!sdkReady||!sdk.ads||!sdk.ads.rewarded)continue;
+
+  try{
+   const available=await sdk.ads.rewarded.canShow();
+   if(available)button.classList.remove("hidden");
+  }catch(e){}
+ }
+}
+
+// ==========================================
+// 9. РАЗМЕР CANVAS
+// ==========================================
+
+function resize(){
+ const rect=canvas.getBoundingClientRect();
+ const dpr=Math.min(window.devicePixelRatio||1,2);
+
+ width=rect.width;
+ height=rect.height;
+
+ canvas.width=Math.round(width*dpr);
+ canvas.height=Math.round(height*dpr);
+
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ gameScale=Math.min(width/400,height/700);
+}
+
+window.addEventListener("resize",resize);
+resize();
+
+// ==========================================
+// 10. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+// ==========================================
+
+function updateHUD(){
+ $("score").textContent=score;
+ $("coins").textContent=coins;
+ $("lives").textContent="❤️".repeat(Math.max(0,lives));
+}
+
+function toast(text){
+ const el=$("toast");
+ el.textContent=text;
+ el.style.opacity="1";
+ clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>el.style.opacity="0",1600);
+}
+
+function random(min,max){
+ return Math.random()*(max-min)+min;
+}
+
+// ==========================================
+// 11. НАЧАЛО ИГРЫ
+// ==========================================
+
+function startGame(){
+ audioStart();
+
+ score=0;
+ lives=3;
+ combo=0;
+ roundCoins=0;
+ level=1;
+ elapsed=0;
+ lookTimer=0;
+ catLooking=true;
+ jumpTimer=0;
+ shieldTimer=0;
+ slipperTimer=3;
+ slipper.active=false;
+ gameOver=false;
+ running=true;
+ paused=false;
+
+ $("overlay").classList.add("hidden");
+ $("hint").textContent="Подкладывай огурец, когда кот отвернулся!";
+ updateHUD();
+
+ save();
+ requestAnimationFrame(loop);
+}
+
+$("start").onclick=()=>{
+ if(!sdkReady&&typeof PkbSDK!=="undefined"){
+  initSDK().then(startGame);
+ }else{
+  startGame();
+ }
+};
+
+$("help").onclick=()=>{
+ showPanel(`
+  <h2>🐱 Как играть?</h2>
+  <p>🥒 Нажимай «ОГУРЕЦ», когда кот отвернулся.</p>
+  <p>👀 Если кот смотрит на тебя — не рискуй!</p>
+  <p>🩴 Когда летит тапок, нажимай «УВЕРНУТЬСЯ».</p>
+  <p>❤️ У тебя три жизни.</p>
+  <p>🪙 Зарабатывай монеты и открывай новые образы кота.</p>
+  <button class="menuBtn" onclick="closePanel()">ПОНЯТНО!</button>
+ `);
+};
+
+// ==========================================
+// 12. ПОДЛОЖИТЬ ОГУРЕЦ
+// ==========================================
+
+function placeCucumber(){
+ if(!running||paused||gameOver)return;
+
+ audioStart();
+
+ if(catLooking){
+  if(shieldTimer>0){
+   toast("🛡️ Защита спасла тебя!");
+   shieldTimer=0;
+   return;
+  }
+
+  lives--;
+  combo=0;
+  soundFail();
+  updateHUD();
+  toast("😾 Кот заметил огурец!");
+
+  if(lives<=0)endGame();
+  return;
+ }
+
+ score++;
+ combo++;
+ roundCoins+=2;
+ coins+=2;
+
+ cucumberX=width/2;
+ cucumberTimer=.7;
+
+ soundSuccess();
+ updateHUD();
+
+ if(score%5===0){
+  toast("🔥 Комбо x"+combo+"! +10 монет");
+  coins+=10;
+ }
+
+ $("hint").textContent="Отлично! Следи за тапками!";
+ updateHUD();
+ save();
+
+ if(score%10===0){
+  level++;
+  roundCoins+=15;
+  coins+=15;
+  updateHUD();
+  levelTransition();
+ }
+}
+
+$("cucumber").onclick=placeCucumber;
+
+// ==========================================
+// 13. УКЛОНЕНИЕ ОТ ТАПКА
+// ==========================================
+
+function dodge(){
+ if(!running||paused||gameOver)return;
+
+ audioStart();
+
+ if(jumpTimer>0)return;
+
+ jumpTimer=.75;
+ soundJump();
+ toast("Прыжок!");
+}
+
+$("dodge").onclick=dodge;
+
+// ==========================================
+// 14. ПОЯВЛЕНИЕ ТАПКА
+// ==========================================
+
+function spawnSlipper(){
+ if(slipper.active)return;
+
+ slipper.active=true;
+ slipper.x=-70;
+ slipper.y=height*.55;
+ slipper.speed=width*1.1*(1+level*.06);
+}
+
+function updateSlipper(dt){
+ if(!slipper.active)return;
+
+ slipper.x+=slipper.speed*dt;
+
+ const targetX=width*.48;
+
+ if(slipper.x>targetX-25&&slipper.x<targetX+25){
+  if(jumpTimer<=0&&shieldTimer<=0){
+   lives--;
+   combo=0;
+   soundFail();
+   updateHUD();
+   toast("🩴 Тапок попал!");
+
+   if(lives<=0){
+    slipper.active=false;
+    endGame();
+    return;
+   }
+  }
+ }
+
+ if(slipper.x>width+100){
+  slipper.active=false;
+ }
+}
+
+// ==========================================
+// 15. ИГРОВОЙ ЦИКЛ
+// ==========================================
+
+function update(dt){
+ if(!running||paused||gameOver)return;
+
+ elapsed+=dt;
+ lookTimer+=dt;
+ slipperTimer-=dt;
+ jumpTimer=Math.max(0,jumpTimer-dt);
+ shieldTimer=Math.max(0,shieldTimer-dt);
+ cucumberTimer=Math.max(0,cucumberTimer-dt);
+
+ if(lookTimer>1.3){
+  lookTimer=0;
+  catLooking=!catLooking;
+ }
+
+ if(slipperTimer<=0){
+  spawnSlipper();
+  slipperTimer=random(3.2,5.5)/Math.min(1.6,1+level*.04);
+ }
+
+ updateSlipper(dt);
+}
+
+function loop(time){
+ if(!running)return;
+
+ const dt=Math.min((time-lastTime)/1000||0,.04);
+ lastTime=time;
+
+ update(dt);
+ draw();
+
+ if(running)requestAnimationFrame(loop);
+}
+
+// ==========================================
+// 16. РИСОВАНИЕ СЦЕНЫ
+// ==========================================
+
+function draw(){
+ const w=width,h=height;
+
+ ctx.clearRect(0,0,w,h);
+
+ // Стена
+ const wall=ctx.createLinearGradient(0,0,0,h);
+ wall.addColorStop(0,"#ffe7bb");
+ wall.addColorStop(1,"#f6c98e");
+ ctx.fillStyle=wall;
+ ctx.fillRect(0,0,w,h);
+
+ // Обои
+ ctx.fillStyle="#e9b879";
+ for(let x=15;x<w;x+=45){
+  for(let y=130;y<h*.55;y+=48){
+   ctx.beginPath();
+   ctx.arc(x,y,2,0,Math.PI*2);
+   ctx.fill();
+  }
+ }
+
+ // Пол
+ ctx.fillStyle="#c98a55";
+ ctx.fillRect(0,h*.68,w,h*.32);
+
+ ctx.fillStyle="#e4ac73";
+ for(let y=h*.7;y<h;y+=35){
+  ctx.fillRect(0,y,w,2);
+ }
+
+ // Окно
+ ctx.fillStyle="#a4d5e8";
+ ctx.fillRect(w*.08,h*.16,w*.24,h*.2);
+ ctx.strokeStyle="#fff3d4";
+ ctx.lineWidth=7;
+ ctx.strokeRect(w*.08,h*.16,w*.24,h*.2);
+ ctx.beginPath();
+ ctx.moveTo(w*.2,h*.16);
+ ctx.lineTo(w*.2,h*.36);
+ ctx.moveTo(w*.08,h*.26);
+ ctx.lineTo(w*.32,h*.26);
+ ctx.stroke();
+
+ // Миска
+ ctx.fillStyle="#dd6553";
+ ctx.beginPath();
+ ctx.ellipse(w*.5,h*.68,62,18,0,0,Math.PI*2);
+ ctx.fill();
+ ctx.fillStyle="#a63c39";
+ ctx.beginPath();
+ ctx.ellipse(w*.5,h*.675,48,10,0,0,Math.PI*2);
+ ctx.fill();
+
+ // Еда
+ ctx.fillStyle="#b9783f";
+ for(let i=0;i<5;i++){
+  ctx.beginPath();
+  ctx.arc(w*.46+i*10,h*.665,5,0,Math.PI*2);
+  ctx.fill();
+ }
+
+ drawCat(w*.5,h*.57);
+
+ // Огурец
+ if(cucumberTimer>0){
+  drawCucumber(w*.5+65,h*.66);
+ }
+
+ // Тапок
+ if(slipper.active)drawSlipper(slipper.x,slipper.y);
+
+ // Защита
+ if(shieldTimer>0){
+  ctx.strokeStyle="#65d9ee";
+  ctx.lineWidth=4;
+  ctx.beginPath();
+  ctx.arc(w*.5,h*.55,75,0,Math.PI*2);
+  ctx.stroke();
+  ctx.fillStyle="#fff";
+  ctx.font="bold 13px Arial";
+  ctx.textAlign="center";
+  ctx.fillText("ЗАЩИТА "+Math.ceil(shieldTimer),w*.5,h*.42);
+ }
+
+ // Прыжок
+ if(jumpTimer>0){
+  ctx.fillStyle="#ffffff";
+  ctx.font="bold 22px Arial";
+  ctx.textAlign="center";
+  ctx.fillText("⬆ ПРЫЖОК!",w*.5,h*.82);
+ }
+
+ // Указатель обучения
+ if(score===0&&catLooking===false){
+  ctx.fillStyle="#269e55";
+  ctx.font="bold 24px Arial";
+  ctx.textAlign="center";
+  ctx.fillText("👇",w*.5,h*.85);
+ }
+}
+
+// ==========================================
+// 17. РИСОВАНИЕ КОТА
+// ==========================================
+
+function drawCat(x,y){
+ ctx.save();
+ ctx.translate(x,y);
+
+ let jump=jumpTimer>0?Math.sin(jumpTimer*8)*12:0;
+ ctx.translate(0,-jump);
+
+ let body="#f1a34b";
+ let face="#f8c17a";
+
+ if(skin==="Рыжий"){body="#e87532";face="#ffbd75";}
+ if(skin==="Космонавт"){body="#c4d6e8";face="#e8f4ff";}
+ if(skin==="Король"){body="#e8b52f";face="#ffdf83";}
+ if(skin==="Ниндзя"){body="#454e63";face="#929bb1";}
+
+ // Хвост
+ ctx.strokeStyle=body;
+ ctx.lineWidth=16;
+ ctx.lineCap="round";
+ ctx.beginPath();
+ ctx.moveTo(40,20);
+ ctx.quadraticCurveTo(85,-5,65,-35);
+ ctx.stroke();
+
+ // Тело
+ ctx.fillStyle=body;
+ ctx.beginPath();
+ ctx.ellipse(0,20,58,47,0,0,Math.PI*2);
+ ctx.fill();
+
+ // Лапки
+ ctx.beginPath();
+ ctx.ellipse(-33,50,14,13,0,0,Math.PI*2);
+ ctx.ellipse(32,50,14,13,0,0,Math.PI*2);
+ ctx.fill();
+
+ // Уши
+ ctx.beginPath();
+ ctx.moveTo(-43,-32);
+ ctx.lineTo(-48,-72);
+ ctx.lineTo(-13,-52);
+ ctx.closePath();
+ ctx.moveTo(43,-32);
+ ctx.lineTo(48,-72);
+ ctx.lineTo(13,-52);
+ ctx.closePath();
+ ctx.fill();
+
+ // Голова
+ ctx.fillStyle=face;
+ ctx.beginPath();
+ ctx.ellipse(0,-23,48,43,0,0,Math.PI*2);
+ ctx.fill();
+
+ // Внутренние уши
+ ctx.fillStyle="#e8878c";
+ ctx.beginPath();
+ ctx.moveTo(-39,-42);
+ ctx.lineTo(-43,-63);
+ ctx.lineTo(-23,-49);
+ ctx.closePath();
+ ctx.moveTo(39,-42);
+ ctx.lineTo(43,-63);
+ ctx.lineTo(23,-49);
+ ctx.closePath();
+ ctx.fill();
+
+ // Глаза
+ ctx.fillStyle="#30251d";
+
+ if(catLooking){
+  ctx.beginPath();
+  ctx.arc(-18,-28,5,0,Math.PI*2);
+  ctx.arc(18,-28,5,0,Math.PI*2);
+  ctx.fill();
+ }else{
+  ctx.strokeStyle="#30251d";
+  ctx.lineWidth=3;
+  ctx.beginPath();
+  ctx.moveTo(-24,-29);
+  ctx.lineTo(-12,-29);
+  ctx.moveTo(12,-29);
+  ctx.lineTo(24,-29);
+  ctx.stroke();
+ }
+
+ // Мордочка
+ ctx.fillStyle="#fff0db";
+ ctx.beginPath();
+ ctx.arc(-10,-12,14,0,Math.PI*2);
+ ctx.arc(10,-12,14,0,Math.PI*2);
+ ctx.fill();
+
+ // Нос
+ ctx.fillStyle="#e87985";
+ ctx.beginPath();
+ ctx.moveTo(-5,-15);
+ ctx.lineTo(5,-15);
+ ctx.lineTo(0,-9);
+ ctx.closePath();
+ ctx.fill();
+
+ ctx.strokeStyle="#68442f";
+ ctx.lineWidth=2;
+ ctx.beginPath();
+ ctx.moveTo(0,-9);
+ ctx.lineTo(0,-4);
+ ctx.stroke();
+
+ // Усы
+ ctx.strokeStyle="#68442f";
+ ctx.lineWidth=1.5;
+ ctx.beginPath();
+ ctx.moveTo(-18,-12);ctx.lineTo(-42,-17);
+ ctx.moveTo(-18,-7);ctx.lineTo(-42,-5);
+ ctx.moveTo(18,-12);ctx.lineTo(42,-17);
+ ctx.moveTo(18,-7);ctx.lineTo(42,-5);
+ ctx.stroke();
+
+ // Рот
+ if(catLooking){
+  ctx.fillStyle="#5c3025";
+  ctx.beginPath();
+  ctx.arc(0,2,5,0,Math.PI);
+  ctx.fill();
+ }
+
+ // Корона
+ if(skin==="Король"){
+  ctx.fillStyle="#f5cb40";
+  ctx.beginPath();
+  ctx.moveTo(-25,-60);
+  ctx.lineTo(-30,-83);
+  ctx.lineTo(-12,-71);
+  ctx.lineTo(0,-88);
+  ctx.lineTo(12,-71);
+  ctx.lineTo(30,-83);
+  ctx.lineTo(25,-60);
+  ctx.closePath();
+  ctx.fill();
+ }
+
+ // Шлем
+ if(skin==="Космонавт"){
+  ctx.strokeStyle="#a8e4ff";
+  ctx.lineWidth=6;
+  ctx.beginPath();
+  ctx.arc(0,-24,56,Math.PI,0);
+  ctx.stroke();
+ }
+
+ // Маска
+ if(skin==="Ниндзя"){
+  ctx.fillStyle="#c64c4c";
+  ctx.fillRect(-42,-43,84,12);
+ }
+
+ ctx.restore();
+}
+
+// ==========================================
+// 18. РИСОВАНИЕ ОГУРЦА И ТАПКА
+// ==========================================
+
+function drawCucumber(x,y){
+ ctx.save();
+ ctx.translate(x,y);
+ ctx.rotate(-.25);
+
+ ctx.fillStyle="#289e49";
+ ctx.beginPath();
+ ctx.roundRect(-27,-9,54,18,9);
+ ctx.fill();
+
+ ctx.fillStyle="#91d85c";
+ for(let i=-16;i<=16;i+=10){
+  ctx.beginPath();
+  ctx.arc(i,-2,2,0,Math.PI*2);
+  ctx.fill();
+ }
+
+ ctx.restore();
+}
+
+function drawSlipper(x,y){
+ ctx.save();
+ ctx.translate(x,y);
+ ctx.rotate(.3);
+
+ ctx.fillStyle="#d94f4f";
+ ctx.beginPath();
+ ctx.ellipse(0,0,28,12,0,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.strokeStyle="#ffe1c1";
+ ctx.lineWidth=5;
+ ctx.beginPath();
+ ctx.moveTo(-10,-2);
+ ctx.lineTo(0,-13);
+ ctx.lineTo(12,-2);
+ ctx.stroke();
+
+ ctx.restore();
+}
+
+// ==========================================
+// 19. ПОРАЖЕНИЕ И ВТОРОЙ ШАНС
+// ==========================================
+
+function endGame(){
+ if(gameOver)return;
+
+ gameOver=true;
+ running=false;
+ paused=true;
+
+ best=Math.max(best,score);
+ save();
+ flushSave();
+
+ showPanel(`
+  <div class="bigcat">😿</div>
+  <h1>КОТ ПОБЕДИЛ!</h1>
+  <h2>⭐ ${score} очков</h2>
+  <p>🪙 За этот раунд: ${roundCoins} монет</p>
+  <p>🏆 Рекорд: ${best}</p>
+
+  <button class="menuBtn" id="restart">ИГРАТЬ СНОВА</button>
+
+  <button class="menuBtn orange hidden" id="revive">
+  ❤️ ВТОРОЙ ШАНС — РЕКЛАМА
+  </button>
+
+  <button class="menuBtn blue hidden" id="double">
+  🪙 УДВОИТЬ МОНЕТЫ — РЕКЛАМА
+  </button>
+
+  <button class="menuBtn dark" id="backMenu">В МЕНЮ</button>
+ `);
+
+ $("restart").onclick=startGame;
+
+ $("revive").onclick=()=>showRewardedAd(()=>{
+  lives=2;
+  gameOver=false;
+  paused=false;
+  running=true;
+  updateHUD();
+  $("overlay").classList.add("hidden");
+  lastTime=0;
+  requestAnimationFrame(loop);
+ });
+
+ $("double").onclick=()=>showRewardedAd(()=>{
+  coins+=roundCoins;
+  updateHUD();
+  save();
+ });
+
+ $("backMenu").onclick=mainMenu;
+
+ refreshRewardButtons();
+
+ showFullscreenAd();
+}
+
+// ==========================================
+// 20. ПЕРЕХОД МЕЖДУ УРОВНЯМИ
+// ==========================================
+
+async function levelTransition(){
+ paused=true;
+
+ toast("🎉 УРОВЕНЬ "+level+"!");
+
+ await flushSave();
+ await showFullscreenAd();
+
+ if(gameOver)return;
+
+ paused=false;
+ lookTimer=0;
+ catLooking=true;
+ slipperTimer=2;
+}
+
+// ==========================================
+// 21. ВРЕМЕННЫЙ БУСТЕР
+// ==========================================
+
+async function buyBoost(){
+ await showRewardedAd(()=>{
+  shieldTimer=10;
+  toast("🛡️ Защита на 10 секунд!");
+ });
+}
+
+// ==========================================
+// 22. МАГАЗИН СКИНОВ
+// ==========================================
+
+function openShop(){
+ const items=skins.map((name,i)=>{
+  const owned=unlocked.includes(name);
+  const price=skinPrices[i];
+
+  return `
+   <div class="skin">
+    <div style="font-size:36px">${["🐈","🐈‍⬛","🚀","👑","🥷"][i]}</div>
+    <b>${name}</b>
+    <div>${owned?"Открыт":"🪙 "+price}</div>
+    <button onclick="selectSkin('${name}',${price})">
+    ${owned?"ВЫБРАТЬ":"КУПИТЬ"}
+    </button>
+   </div>
+  `;
+ }).join("");
+
+ showPanel(`
+  <h2>🧢 МАГАЗИН КОТОВ</h2>
+  <p>Монеты: 🪙 ${coins}</p>
+  <div id="shopItems">${items}</div>
+  <button class="menuBtn orange hidden" id="freeSkin">
+  🎁 ОТКРЫТЬ СКИН ЗА РЕКЛАМУ
+  </button>
+  <button class="menuBtn dark" onclick="mainMenu()">НАЗАД</button>
+ `);
+
+ refreshRewardButtons();
+
+ $("freeSkin").onclick=()=>showRewardedAd(()=>{
+  const next=skins.find(s=>!unlocked.includes(s));
+  if(next){
+   unlocked.push(next);
+   skin=next;
+   toast("Новый образ открыт!");
+   save();
+   openShop();
+  }else{
+   coins+=100;
+   toast("Все скины открыты! +100 монет");
+  }
+ });
+}
+
+window.selectSkin=function(name,price){
+ if(unlocked.includes(name)){
+  skin=name;
+  save();
+  toast("Образ выбран!");
+  openShop();
+  return;
+ }
+
+ if(coins>=price){
+  coins-=price;
+  unlocked.push(name);
+  skin=name;
+  save();
+  openShop();
+  return;
+ }
+
+ toast("Не хватает монет!");
+};
+
+$("openShop").onclick=openShop;
+
+// ==========================================
+// 23. ПАНЕЛИ И МЕНЮ
+// ==========================================
+
+function showPanel(html){
+ $("panel").innerHTML=html;
+ $("overlay").classList.remove("hidden");
+}
+
+function closePanel(){
+ $("overlay").classList.add("hidden");
+}
+
+function mainMenu(){
+ running=false;
+ paused=false;
+ gameOver=false;
+
+ showPanel(`
+  <div class="bigcat">😺</div>
+  <h1>КОТ ПРОТИВ ОГУРЦА</h1>
+  <p>Рекорд: ${best} очков</p>
+  <p>Монеты: 🪙 ${coins}</p>
+  <button class="menuBtn" id="start">ИГРАТЬ</button>
+  <button class="menuBtn orange" id="openShop">🧢 МАГАЗИН КОТОВ</button>
+  <button class="menuBtn dark" id="help">КАК ИГРАТЬ?</button>
+ `);
+
+ $("start").onclick=startGame;
+ $("openShop").onclick=openShop;
+ $("help").onclick=()=>{
+  showPanel(`
+   <h2>🐱 Правила игры</h2>
+   <p>Подкладывай огурец, когда кот отвернулся.</p>
+   <p>Уворачивайся от тапков.</p>
+   <p>Зарабатывай монеты и открывай скины.</p>
+   <button class="menuBtn" onclick="mainMenu()">НАЗАД</button>
+  `);
+ };
+}
+
+// ==========================================
+// 24. АВТОПАУЗА И ОТКЛЮЧЕНИЕ ЗВУКА
+// ==========================================
+
+document.addEventListener("visibilitychange",()=>{
+ if(document.hidden){
+  if(running)paused=true;
+  wasSoundOn=soundOn;
+  soundOn=false;
+
+  if(audio&&audio.state==="running"){
+   audio.suspend().catch(()=>{});
+  }
+ }else{
+  if(running&&!gameOver&&!adPaused)paused=false;
+
+  soundOn=wasSoundOn;
+  if(soundOn&&audio){
+   audio.resume().catch(()=>{});
+  }
+
+  lastTime=0;
+ }
+ $("sound").textContent=soundOn?"🔊":"🔇";
+});
+
+window.addEventListener("pagehide",()=>{
+ flushSave();
+});
+
+// ==========================================
+// 25. ЗАПУСК
+// ==========================================
+
+async function boot(){
+ resize();
+ loadSave();
+
+ // Начальная отрисовка
+ draw();
+
+ // Инициализация SDK
+ if(typeof PkbSDK!=="undefined"){
+  await initSDK();
+ }
+
+ // Preloader показывается до gameStarted
+ await showPreloader();
+
+ // Сообщаем платформе о готовности игры
+ if(sdkReady){
+  try{
+   sdk.gameStarted();
+  }catch(e){}
+ }
+
+ // Игра готова к запуску
+ mainMenu();
+}
+
+boot();
+
+</script>
+</body>
+</html>
